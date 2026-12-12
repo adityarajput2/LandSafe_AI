@@ -474,59 +474,86 @@ async function runLiveRiskPipeline() {
   }
 
   const loader = document.getElementById('riskLoader');
-  const riskResultBox = document.getElementById('riskResultBox');
+  const descEl = document.getElementById('metricWeatherDesc');
   if (loader) loader.style.display = 'block';
+  if (descEl && descEl.textContent === '--') descEl.textContent = 'Syncing...';
 
-  try {
-    const payload = {
-      latitude: state.userLocation.lat,
-      longitude: state.userLocation.lon,
-      location_name: state.userLocation.name,
-      is_live: state.userLocation.isLive
-    };
+  const payload = {
+    latitude: state.userLocation.lat,
+    longitude: state.userLocation.lon,
+    location_name: state.userLocation.name,
+    is_live: state.userLocation.isLive
+  };
 
-    const resp = await fetch('/api/live-risk', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    
-    const data = await resp.json();
-    if (loader) loader.style.display = 'none';
-
-    if (data.status === 'success') {
-      renderTelemetryMetrics(data.weather, data.topography);
-      renderPredictionResults(data.prediction, data.alert);
-
-      // Cache latest weather & pre-render Weather charts so Weather tab is never empty
-      if (data.weather) {
-        state.latestWeather = data.weather;
-        state.latestWeatherKey = `${state.userLocation.lat.toFixed(3)},${state.userLocation.lon.toFixed(3)}`;
-        if (typeof Chart !== 'undefined') {
-          renderWeatherCharts(data.weather);
-        }
+  let data = null;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const resp = await fetchWithTimeout('/api/live-risk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }, 22000);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      data = await resp.json();
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) {
+        await new Promise(r => setTimeout(r, 900));
       }
-      if (state.currentTab === 'forecast') {
-        loadForecastTab();
-      }
-      
-      // If High Risk, show proactive banner & toast
-      const banner = document.getElementById('emergencyHighBanner');
-      if (banner) {
-        if (data.prediction.risk_level === 'HIGH RISK') {
-          showToast("CRITICAL WARNING", data.alert.body, "critical");
-          banner.style.display = 'flex';
-        } else {
-          banner.style.display = 'none';
-        }
-      }
-    } else {
-      showToast("Prediction Error", data.message || "Failed to analyze risk.", "warning");
     }
-  } catch (err) {
-    if (loader) loader.style.display = 'none';
-    showToast("Network Error", "Unable to connect to LandSafe backend.", "warning");
   }
+
+  if (loader) loader.style.display = 'none';
+
+  if (data && data.status === 'success') {
+    renderTelemetryMetrics(data.weather, data.topography);
+    renderPredictionResults(data.prediction, data.alert);
+
+    // Cache latest weather & pre-render Weather charts so Weather tab is never empty
+    if (data.weather) {
+      state.latestWeather = data.weather;
+      state.latestWeatherKey = `${state.userLocation.lat.toFixed(3)},${state.userLocation.lon.toFixed(3)}`;
+      if (typeof Chart !== 'undefined') {
+        renderWeatherCharts(data.weather);
+      }
+    }
+    if (state.currentTab === 'forecast') {
+      loadForecastTab();
+    }
+
+    // If High Risk, show proactive banner & toast
+    const banner = document.getElementById('emergencyHighBanner');
+    if (banner) {
+      if (data.prediction.risk_level === 'HIGH RISK') {
+        showToast("CRITICAL WARNING", data.alert.body, "critical");
+        banner.style.display = 'flex';
+      } else {
+        banner.style.display = 'none';
+      }
+    }
+    return;
+  }
+
+  // Fallback: fetch /api/weather and /api/elevation directly if /api/live-risk failed
+  try {
+    const [wRes, eRes] = await Promise.all([
+      fetchWithTimeout(`/api/weather?lat=${payload.latitude}&lon=${payload.longitude}`, {}, 12000).then(r => r.json()).catch(() => null),
+      fetchWithTimeout(`/api/elevation?lat=${payload.latitude}&lon=${payload.longitude}`, {}, 12000).then(r => r.json()).catch(() => null)
+    ]);
+    if (wRes || eRes) {
+      renderTelemetryMetrics(wRes || {}, eRes || {});
+      if (wRes && wRes.status === 'success' && typeof Chart !== 'undefined') {
+        state.latestWeather = wRes;
+        state.latestWeatherKey = `${state.userLocation.lat.toFixed(3)},${state.userLocation.lon.toFixed(3)}`;
+        renderWeatherCharts(wRes);
+      }
+      return;
+    }
+  } catch (e) {}
+
+  showToast("Network Notice", (data && data.message) || (lastErr ? "Server waking up — click Refresh Telemetry in a few seconds." : "Failed to analyze risk."), "warning");
 }
 
 function renderTelemetryMetrics(weather, topography) {
