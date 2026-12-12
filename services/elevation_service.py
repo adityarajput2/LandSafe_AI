@@ -38,7 +38,7 @@ def get_elevation_and_slope(latitude: float, longitude: float) -> dict:
         resp = requests.get(
             ELEVATION_API_URL,
             params={"latitude": lat_str, "longitude": lon_str},
-            timeout=8
+            timeout=6
         )
         resp.raise_for_status()
         data = resp.json()

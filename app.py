@@ -7,6 +7,7 @@ import os
 import csv
 import io
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from datetime import datetime
 from flask import Flask, render_template, request, jsonify, session, send_file, Response, redirect, url_for
@@ -31,10 +32,14 @@ app = Flask(__name__)
 app.config.from_object(Config)
 CORS(app)
 
-# Ensure database and upload folders exist
+# Ensure database, ML model, and upload folders exist
 with app.app_context():
     init_db()
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+    try:
+        get_model_status()
+    except Exception as _model_boot_err:
+        print(f"[!] Model preload notice: {_model_boot_err}")
 
 # -------------------------------------------------------------
 # Security & Authorization Middleware
@@ -247,21 +252,24 @@ def live_risk_endpoint():
         lat = float(lat_val)
         lon = float(lon_val)
         
-        # 1. Resolve location name
+        # 1-3. Resolve location name, live weather, and elevation/slope IN PARALLEL
         loc_name = data.get("location_name")
-        if not loc_name:
-            loc_name = get_location_name(lat, lon)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            loc_future = None if loc_name else pool.submit(get_location_name, lat, lon)
+            weather_future = pool.submit(get_live_weather, lat, lon)
+            elev_future = pool.submit(get_elevation_and_slope, lat, lon)
 
-        # 2. Fetch live weather & soil moisture from Open-Meteo
-        weather_res = get_live_weather(lat, lon)
+            if loc_future is not None:
+                loc_name = loc_future.result()
+            weather_res = weather_future.result()
+            elev_res = elev_future.result()
+
         rainfall_24h = weather_res.get("rainfall_24h_mm", 0.0)
         rainfall_72h = weather_res.get("rainfall_72h_accum_mm", 0.0)
         soil_moisture = weather_res.get("soil_moisture_pct") or 35.0
         temp = weather_res.get("temperature_c") if weather_res.get("temperature_c") is not None else 22.0
         humidity = weather_res.get("humidity_pct") if weather_res.get("humidity_pct") is not None else 70.0
 
-        # 3. Fetch elevation & Horn 3x3 slope
-        elev_res = get_elevation_and_slope(lat, lon)
         elevation = elev_res.get("elevation_m", 450.0)
         slope = elev_res.get("slope_degrees", 15.0)
 
@@ -340,8 +348,11 @@ def forecast_endpoint():
         lat = float(lat_val)
         lon = float(lon_val)
         
-        weather_data = get_live_weather(lat, lon)
-        elev_data = get_elevation_and_slope(lat, lon)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            wf = pool.submit(get_live_weather, lat, lon)
+            ef = pool.submit(get_elevation_and_slope, lat, lon)
+            weather_data = wf.result()
+            elev_data = ef.result()
         slope = elev_data.get("slope_degrees", 15.0)
         elevation = elev_data.get("elevation_m", 450.0)
 

@@ -19,7 +19,8 @@ const state = {
   audioMuted: false,
   latestWeather: null,
   latestWeatherKey: null,
-  gpsRequestSeq: 0
+  gpsRequestSeq: 0,
+  riskRequestSeq: 0
 };
 
 // -------------------------------------------------------------
@@ -467,12 +468,84 @@ function setTargetLocation(lat, lon, name, isLive = false) {
 // -------------------------------------------------------------
 // Module 1 & 2: Live Weather Telemetry & AI Landslide Risk Prediction
 // -------------------------------------------------------------
+const WMO_WEATHER_TEXT = {
+  0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+  45: 'Fog', 48: 'Rime fog', 51: 'Light drizzle', 53: 'Moderate drizzle',
+  55: 'Dense drizzle', 61: 'Slight rain', 63: 'Moderate rain', 65: 'Heavy rain',
+  80: 'Rain showers', 81: 'Moderate showers', 82: 'Violent showers', 95: 'Thunderstorm'
+};
+
+async function fetchDirectBrowserTelemetry(lat, lon) {
+  const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,surface_pressure&hourly=precipitation,soil_moisture_0_to_1cm,temperature_2m,relative_humidity_2m&daily=precipitation_sum,precipitation_probability_max,temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=7`;
+  const delta = 0.0009;
+  const lats = [lat + delta, lat + delta, lat + delta, lat, lat, lat, lat - delta, lat - delta, lat - delta].map(v => v.toFixed(5)).join(',');
+  const lons = [lon - delta, lon, lon + delta, lon - delta, lon, lon + delta, lon - delta, lon, lon + delta].map(v => v.toFixed(5)).join(',');
+  const elevUrl = `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`;
+
+  const [wRaw, eRaw] = await Promise.all([
+    fetchWithTimeout(weatherUrl, {}, 8000).then(r => r.json()).catch(() => null),
+    fetchWithTimeout(elevUrl, {}, 8000).then(r => r.json()).catch(() => null)
+  ]);
+
+  let weather = null;
+  if (wRaw && wRaw.current) {
+    const cur = wRaw.current;
+    const hr = wRaw.hourly || {};
+    const dy = wRaw.daily || {};
+    const hp = hr.precipitation || [];
+    const smArr = (hr.soil_moisture_0_to_1cm || []).filter(v => v !== null && v !== undefined);
+    const rain24 = hp.slice(0, 24).reduce((a, b) => a + (b || 0), 0);
+    const rain72 = hp.slice(0, 72).reduce((a, b) => a + (b || 0), 0);
+    const soilPct = smArr.length ? Math.min(100, Math.max(5, Number(((smArr[0] / 0.45) * 100).toFixed(1)))) : Math.min(90, Math.max(15, Number((25 + rain72 * 0.35).toFixed(1))));
+    weather = {
+      status: 'success',
+      data_source: 'browser_open_meteo',
+      temperature_c: cur.temperature_2m ?? null,
+      humidity_pct: cur.relative_humidity_2m ?? null,
+      rainfall_24h_mm: Number(rain24.toFixed(2)),
+      rainfall_72h_accum_mm: Number(rain72.toFixed(2)),
+      soil_moisture_pct: soilPct,
+      wind_speed_kmh: cur.wind_speed_10m ?? 0,
+      weather_description: WMO_WEATHER_TEXT[cur.weather_code] || 'Clear',
+      hourly_timeline: {
+        time: (hr.time || []).slice(0, 24),
+        precipitation: (hr.precipitation || []).slice(0, 24),
+        temperature: (hr.temperature_2m || []).slice(0, 24),
+        humidity: (hr.relative_humidity_2m || []).slice(0, 24),
+        soil_moisture: (hr.soil_moisture_0_to_1cm || []).slice(0, 24).map(sm => sm !== null && sm !== undefined ? Number(((sm / 0.45) * 100).toFixed(1)) : 30.0)
+      },
+      daily_forecast: {
+        time: dy.time || [],
+        precipitation_sum: dy.precipitation_sum || [],
+        precipitation_probability_max: dy.precipitation_probability_max || [],
+        temp_max: dy.temperature_2m_max || [],
+        temp_min: dy.temperature_2m_min || []
+      }
+    };
+  }
+
+  let topography = null;
+  if (eRaw && Array.isArray(eRaw.elevation) && eRaw.elevation.length >= 9) {
+    const z = eRaw.elevation;
+    const latRad = (lat * Math.PI) / 180;
+    const dx = Math.max(10, 111320 * Math.cos(latRad) * delta);
+    const dy = Math.max(10, 110540 * delta);
+    const dzdx = ((z[2] + 2 * z[5] + z[8]) - (z[0] + 2 * z[3] + z[6])) / (8 * dx);
+    const dzdy = ((z[0] + 2 * z[1] + z[2]) - (z[6] + 2 * z[7] + z[8])) / (8 * dy);
+    const slope = Math.min(75, Math.max(0.5, Number((Math.atan(Math.hypot(dzdx, dzdy)) * 180 / Math.PI).toFixed(2))));
+    topography = { status: 'success', elevation_m: Number(z[4].toFixed(1)), slope_degrees: slope };
+  }
+
+  return { weather, topography };
+}
+
 async function runLiveRiskPipeline() {
   if (!state.userLocation) {
     showToast("Select Location", "Please select or detect a location first.", "info");
     return;
   }
 
+  const reqId = ++state.riskRequestSeq;
   const loader = document.getElementById('riskLoader');
   const descEl = document.getElementById('metricWeatherDesc');
   if (loader) loader.style.display = 'block';
@@ -485,75 +558,95 @@ async function runLiveRiskPipeline() {
     is_live: state.userLocation.isLive
   };
 
-  let data = null;
-  let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  try {
+    let data = null;
     try {
       const resp = await fetchWithTimeout('/api/live-risk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }, 22000);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      data = await resp.json();
-      break;
-    } catch (err) {
-      lastErr = err;
-      if (attempt === 0) {
-        await new Promise(r => setTimeout(r, 900));
-      }
-    }
-  }
+      }, 11000);
+      if (resp.ok) data = await resp.json();
+    } catch (err) {}
 
-  if (loader) loader.style.display = 'none';
+    if (reqId !== state.riskRequestSeq) return;
 
-  if (data && data.status === 'success') {
-    renderTelemetryMetrics(data.weather, data.topography);
-    renderPredictionResults(data.prediction, data.alert);
-
-    // Cache latest weather & pre-render Weather charts so Weather tab is never empty
-    if (data.weather) {
+    // If backend succeeded with live weather, render immediately
+    if (data && data.status === 'success' && data.weather && data.weather.data_source !== 'unavailable') {
+      renderTelemetryMetrics(data.weather, data.topography);
+      renderPredictionResults(data.prediction, data.alert);
       state.latestWeather = data.weather;
-      state.latestWeatherKey = `${state.userLocation.lat.toFixed(3)},${state.userLocation.lon.toFixed(3)}`;
-      if (typeof Chart !== 'undefined') {
-        renderWeatherCharts(data.weather);
-      }
-    }
-    if (state.currentTab === 'forecast') {
-      loadForecastTab();
-    }
+      state.latestWeatherKey = `${payload.latitude.toFixed(3)},${payload.longitude.toFixed(3)}`;
+      if (typeof Chart !== 'undefined') renderWeatherCharts(data.weather);
+      if (state.currentTab === 'forecast') loadForecastTab();
 
-    // If High Risk, show proactive banner & toast
-    const banner = document.getElementById('emergencyHighBanner');
-    if (banner) {
-      if (data.prediction.risk_level === 'HIGH RISK') {
-        showToast("CRITICAL WARNING", data.alert.body, "critical");
-        banner.style.display = 'flex';
-      } else {
-        banner.style.display = 'none';
-      }
-    }
-    return;
-  }
-
-  // Fallback: fetch /api/weather and /api/elevation directly if /api/live-risk failed
-  try {
-    const [wRes, eRes] = await Promise.all([
-      fetchWithTimeout(`/api/weather?lat=${payload.latitude}&lon=${payload.longitude}`, {}, 12000).then(r => r.json()).catch(() => null),
-      fetchWithTimeout(`/api/elevation?lat=${payload.latitude}&lon=${payload.longitude}`, {}, 12000).then(r => r.json()).catch(() => null)
-    ]);
-    if (wRes || eRes) {
-      renderTelemetryMetrics(wRes || {}, eRes || {});
-      if (wRes && wRes.status === 'success' && typeof Chart !== 'undefined') {
-        state.latestWeather = wRes;
-        state.latestWeatherKey = `${state.userLocation.lat.toFixed(3)},${state.userLocation.lon.toFixed(3)}`;
-        renderWeatherCharts(wRes);
+      const banner = document.getElementById('emergencyHighBanner');
+      if (banner) {
+        if (data.prediction.risk_level === 'HIGH RISK') {
+          showToast("CRITICAL WARNING", data.alert.body, "critical");
+          banner.style.display = 'flex';
+        } else {
+          banner.style.display = 'none';
+        }
       }
       return;
     }
-  } catch (e) {}
 
-  showToast("Network Notice", (data && data.message) || (lastErr ? "Server waking up — click Refresh Telemetry in a few seconds." : "Failed to analyze risk."), "warning");
+    // Fallback: if backend was slow or Render's shared IP got rate-limited by Open-Meteo,
+    // query Open-Meteo directly from the user's browser and evaluate ML risk via /api/predict
+    const direct = await fetchDirectBrowserTelemetry(payload.latitude, payload.longitude);
+    if (reqId !== state.riskRequestSeq) return;
+
+    const finalWeather = (direct.weather && direct.weather.status === 'success') ? direct.weather : (data && data.weather ? data.weather : {});
+    const finalTopo = (direct.topography && direct.topography.status === 'success') ? direct.topography : (data && data.topography ? data.topography : { elevation_m: 450, slope_degrees: 12 });
+
+    if (finalWeather.status === 'success' || (data && data.status === 'success')) {
+      renderTelemetryMetrics(finalWeather, finalTopo);
+      if (finalWeather.status === 'success' && typeof Chart !== 'undefined') {
+        state.latestWeather = finalWeather;
+        state.latestWeatherKey = `${payload.latitude.toFixed(3)},${payload.longitude.toFixed(3)}`;
+        renderWeatherCharts(finalWeather);
+      }
+
+      if (finalWeather.status === 'success') {
+        try {
+          const predRes = await fetchWithTimeout('/api/predict', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              location_name: payload.location_name,
+              latitude: payload.latitude,
+              longitude: payload.longitude,
+              rainfall_mm: finalWeather.rainfall_24h_mm ?? 0,
+              rainfall_72h_accum_mm: finalWeather.rainfall_72h_accum_mm ?? 0,
+              soil_moisture_pct: finalWeather.soil_moisture_pct ?? 35,
+              slope_degrees: finalTopo.slope_degrees ?? 12,
+              elevation_m: finalTopo.elevation_m ?? 450,
+              temperature_c: finalWeather.temperature_c ?? 22,
+              humidity_pct: finalWeather.humidity_pct ?? 70,
+              lithology_risk_index: (finalTopo.elevation_m ?? 450) > 800 ? 4 : 3,
+              save_record: false
+            })
+          }, 8000).then(r => r.json());
+          if (predRes && predRes.status === 'success' && predRes.prediction) {
+            renderPredictionResults(predRes.prediction, {});
+            return;
+          }
+        } catch (e) {}
+      }
+
+      if (data && data.prediction) {
+        renderPredictionResults(data.prediction, data.alert || {});
+      }
+      return;
+    }
+
+    showToast("Telemetry Notice", "Live weather service is busy — click Refresh Telemetry to retry.", "warning");
+  } finally {
+    if (reqId === state.riskRequestSeq && loader) {
+      loader.style.display = 'none';
+    }
+  }
 }
 
 function renderTelemetryMetrics(weather, topography) {

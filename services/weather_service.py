@@ -61,20 +61,9 @@ def get_live_weather(latitude: float, longitude: float) -> dict:
     }
 
     try:
-        data = None
-        last_err = None
-        for attempt in range(2):
-            try:
-                resp = requests.get(url, params=params, timeout=12)
-                resp.raise_for_status()
-                data = resp.json()
-                break
-            except Exception as err:
-                last_err = err
-                if attempt == 0:
-                    time.sleep(0.4)
-        if data is None:
-            raise last_err
+        resp = requests.get(url, params=params, timeout=6)
+        resp.raise_for_status()
+        data = resp.json()
         
         current = data.get("current", {})
         hourly = data.get("hourly", {})
