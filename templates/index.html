@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';" />
   
   <!-- Main Application CSS -->
-  <link rel="stylesheet" href="/static/css/style.css?v=20261212d">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261212e">
 </head>
 <body>
 
@@ -451,19 +451,24 @@
                 <span class="coords-pill" id="dispLatitude">25.5788° N</span>
                 <span class="coords-pill" id="dispLongitude">91.8933° E</span>
                 <span style="font-size: 0.75rem; font-weight: 700;" id="dispLiveStatusTag">MONITORING HOTSPOT</span>
+                <span style="font-size: 0.72rem; color: #94a3b8;" id="dispDataSourceTag"></span>
               </div>
             </div>
           </div>
 
-          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
             <button class="btn btn-primary btn-sm" id="btnLiveGPS" onclick="triggerLiveDeviceGPS()" title="Request browser hardware/device location">
               <span>📍</span> Device GPS
             </button>
             <button class="btn btn-secondary btn-sm" id="btnDetectIP" onclick="detectLocationViaIP()" style="background: rgba(6,182,212,0.18); border-color: rgba(6,182,212,0.4);" title="Auto-detect location from network IP (works on all computers)">
               <span>🌐</span> Detect via Network/IP
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="runLiveRiskPipeline()">
+            <button class="btn btn-secondary btn-sm" id="btnRefreshTelemetry" onclick="runLiveRiskPipeline({ forceRefresh: true })">
               <span>🔄</span> Refresh Telemetry
+            </button>
+            <button class="btn btn-secondary btn-sm" id="btnAutoMonitorToggle" onclick="toggleLiveAutoMonitor()" style="background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.45); color: #34d399;" title="Toggle continuous 30-second live telemetry monitoring">
+              <span class="pulse-dot" id="autoMonitorDot"></span>
+              <span id="autoMonitorLabel">Live Auto: ON (30s)</span>
             </button>
           </div>
         </div>
@@ -1369,7 +1374,7 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"><\/script>');
     }
   </script>
-  <script src="/static/js/ambient_themes.js?v=20261212d"></script>
-  <script src="/static/js/app.js?v=20261212d"></script>
+  <script src="/static/js/ambient_themes.js?v=20261212e"></script>
+  <script src="/static/js/app.js?v=20261212e"></script>
 </body>
 </html>

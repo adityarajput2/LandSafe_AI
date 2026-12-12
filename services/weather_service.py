@@ -35,7 +35,7 @@ WMO_WEATHER_CODES = {
     99: "Thunderstorm with heavy hail"
 }
 
-def get_live_weather(latitude: float, longitude: float) -> dict:
+def get_live_weather(latitude: float, longitude: float, force_refresh: bool = False) -> dict:
     """
     Fetch real-time environmental and meteorological parameters from Open-Meteo API.
     Returns temperature, relative humidity, precipitation, wind speed, soil moisture, etc.
@@ -43,7 +43,7 @@ def get_live_weather(latitude: float, longitude: float) -> dict:
     cache_key = f"{round(latitude, 3)},{round(longitude, 3)}"
     now = time.time()
     
-    if cache_key in _weather_cache:
+    if not force_refresh and cache_key in _weather_cache:
         cached_data, timestamp = _weather_cache[cache_key]
         if now - timestamp < CACHE_TTL:
             cached_data["data_source"] = "cached_api"

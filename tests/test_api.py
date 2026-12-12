@@ -50,7 +50,7 @@ class TestLandSafeAPI(unittest.TestCase):
         self.assertEqual(bad_login.status_code, 401)
 
         # 2. Valid login
-        good_login = self.client.post("/api/admin/login", json={"username": "admin", "password": "LandSafe@2026"})
+        good_login = self.client.post("/api/admin/login", json={"username": "admin", "password": "aditya@9199"})
         self.assertEqual(good_login.status_code, 200)
 
         # 3. Access dashboard using session

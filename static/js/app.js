@@ -20,7 +20,16 @@ const state = {
   latestWeather: null,
   latestWeatherKey: null,
   gpsRequestSeq: 0,
-  riskRequestSeq: 0
+  riskRequestSeq: 0,
+  autoMonitorEnabled: true,
+  autoMonitorIntervalSec: 30,
+  autoMonitorCountdown: 30,
+  autoMonitorTimerId: null,
+  liveLocationWatchId: null,
+  hasAutoDetectedOnLiveTab: false,
+  hasManualLocationSelection: false,
+  lastRiskSyncAt: 0,
+  isRiskSyncing: false
 };
 
 // -------------------------------------------------------------
@@ -63,6 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Default load baseline demo station (Shillong) and fetch initial telemetry
   setTargetLocation(25.5788, 91.8933, "Shillong Peak Corridor, Meghalaya", false);
   runLiveRiskPipeline();
+  initLiveMonitorEngine();
 });
 
 // -------------------------------------------------------------
@@ -94,6 +104,14 @@ function switchTab(tabId) {
     stopLiveGPSVehicleTracking();
   }
 
+  // Stop background YouTube stream when leaving 3D video tab
+  if (tabId !== 'video-3d') {
+    const iframePlayer = document.getElementById('stageIframePlayer');
+    if (iframePlayer && iframePlayer.src) {
+      iframePlayer.src = '';
+    }
+  }
+
   // Update nav item active states
   document.querySelectorAll('.nav-item').forEach(el => {
     if (el.getAttribute('data-tab') === tabId) {
@@ -118,7 +136,15 @@ function switchTab(tabId) {
 
   // Trigger tab-specific refresh actions
   if (tabId === 'home') {
-    } else if (tabId === 'map' && state.map) {
+  } else if (tabId === 'live') {
+    updateAutoMonitorUI();
+    if (!state.hasAutoDetectedOnLiveTab && !state.hasManualLocationSelection && state.userLocation && !state.userLocation.isLive) {
+      state.hasAutoDetectedOnLiveTab = true;
+      triggerLiveDeviceGPS();
+    } else if (Date.now() - state.lastRiskSyncAt > 15000) {
+      runLiveRiskPipeline({ forceRefresh: true, silent: true });
+    }
+  } else if (tabId === 'map' && state.map) {
     setTimeout(() => state.map.invalidateSize(), 200);
   } else if (tabId === 'all-india') {
     loadAllIndiaHotspots();
@@ -133,6 +159,8 @@ function switchTab(tabId) {
 }
 
 function quickNavLiveLocation() {
+  state.hasAutoDetectedOnLiveTab = true;
+  state.hasManualLocationSelection = false;
   switchTab('live');
   const btn = document.getElementById('navLiveLocationBtn');
   if (btn) btn.innerHTML = `<span>📍</span> Detecting...`;
@@ -308,7 +336,8 @@ function triggerLiveDeviceGPS() {
         showToast("Live GPS Locked", `Coordinates locked: ${lat.toFixed(4)}, ${lon.toFixed(4)}`, "info");
       }
 
-      await runLiveRiskPipeline();
+      await runLiveRiskPipeline({ forceRefresh: true });
+      startLiveMonitoringGPSWatch();
     },
     async (err) => {
       if (settled || reqId !== state.gpsRequestSeq) return;
@@ -333,6 +362,7 @@ function triggerLiveDeviceGPS() {
 }
 
 async function detectLocationViaIP() {
+  stopLiveMonitoringGPSWatch();
   const btn = document.getElementById('btnDetectIP');
   if (btn) btn.innerHTML = `<span class="pulse-dot"></span> Detecting IP...`;
   showLocationStatus("🌐 Detecting location from network IP...", "info");
@@ -411,9 +441,11 @@ async function searchAndSelectLocation() {
           row.onclick = () => {
             resultsContainer.style.display = 'none';
             input.value = item.display_name.split(',')[0];
+            state.hasManualLocationSelection = true;
+            stopLiveMonitoringGPSWatch();
             setTargetLocation(item.latitude, item.longitude, item.display_name, true);
             showLocationStatus(`✅ Selected Location: <strong>${item.display_name}</strong>`, "success");
-            runLiveRiskPipeline();
+            runLiveRiskPipeline({ forceRefresh: true });
           };
           resultsContainer.appendChild(row);
         });
@@ -463,6 +495,94 @@ function setTargetLocation(lat, lon, name, isLive = false) {
 
   // Update map marker
   updateUserMapMarker(lat, lon, name, isLive);
+}
+
+// Continuous GPS tracking for Live Monitoring tab when Device GPS is active
+function startLiveMonitoringGPSWatch() {
+  stopLiveMonitoringGPSWatch();
+  if (!navigator.geolocation || !window.isSecureContext) return;
+
+  state.liveLocationWatchId = navigator.geolocation.watchPosition(
+    async (pos) => {
+      if (!state.userLocation || !state.userLocation.isLive || state.hasManualLocationSelection) return;
+      const newLat = pos.coords.latitude;
+      const newLon = pos.coords.longitude;
+      const movedM = calculateHaversineDistanceM(state.userLocation.lat, state.userLocation.lon, newLat, newLon);
+      if (movedM < 150) return;
+
+      let locName = `Live GPS (${newLat.toFixed(4)}° N, ${newLon.toFixed(4)}° E)`;
+      try {
+        const locRes = await fetchWithTimeout(`/api/location?lat=${newLat}&lon=${newLon}`, {}, 4000).then(r => r.json());
+        if (locRes && locRes.location_name) locName = locRes.location_name;
+      } catch (e) {}
+
+      setTargetLocation(newLat, newLon, locName, true);
+      showLocationStatus(`✅ Live Device GPS Updated: <strong>${locName}</strong> (${newLat.toFixed(4)}° N, ${newLon.toFixed(4)}° E)`, "success");
+      await runLiveRiskPipeline({ forceRefresh: true, silent: true });
+    },
+    () => {},
+    { enableHighAccuracy: false, maximumAge: 15000, timeout: 10000 }
+  );
+}
+
+function stopLiveMonitoringGPSWatch() {
+  if (state.liveLocationWatchId !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(state.liveLocationWatchId);
+    state.liveLocationWatchId = null;
+  }
+}
+
+function updateAutoMonitorUI() {
+  const btn = document.getElementById('btnAutoMonitorToggle');
+  const dot = document.getElementById('autoMonitorDot');
+  const label = document.getElementById('autoMonitorLabel');
+  if (!btn || !label) return;
+
+  if (state.autoMonitorEnabled) {
+    btn.style.background = 'rgba(16,185,129,0.16)';
+    btn.style.borderColor = 'rgba(16,185,129,0.45)';
+    btn.style.color = '#34d399';
+    if (dot) dot.style.display = 'inline-block';
+    label.textContent = state.isRiskSyncing ? 'Live Syncing...' : `Live Auto: ON (${state.autoMonitorCountdown}s)`;
+  } else {
+    btn.style.background = 'rgba(148,163,184,0.12)';
+    btn.style.borderColor = 'rgba(148,163,184,0.35)';
+    btn.style.color = '#94a3b8';
+    if (dot) dot.style.display = 'none';
+    label.textContent = 'Live Auto: PAUSED';
+  }
+}
+
+function toggleLiveAutoMonitor() {
+  state.autoMonitorEnabled = !state.autoMonitorEnabled;
+  state.autoMonitorCountdown = state.autoMonitorIntervalSec;
+  updateAutoMonitorUI();
+  if (state.autoMonitorEnabled) {
+    showToast("Live Auto-Monitor Enabled", "Telemetry will automatically refresh every 30 seconds.", "info");
+    runLiveRiskPipeline({ forceRefresh: true, silent: true });
+  } else {
+    showToast("Live Auto-Monitor Paused", "Automatic telemetry refresh paused. Click Refresh Telemetry anytime.", "info");
+  }
+}
+
+function initLiveMonitorEngine() {
+  if (state.autoMonitorTimerId) clearInterval(state.autoMonitorTimerId);
+  state.autoMonitorCountdown = state.autoMonitorIntervalSec;
+  updateAutoMonitorUI();
+
+  state.autoMonitorTimerId = setInterval(() => {
+    if (!state.autoMonitorEnabled || state.currentTab !== 'live' || document.hidden || state.isRiskSyncing) {
+      return;
+    }
+    state.autoMonitorCountdown -= 1;
+    if (state.autoMonitorCountdown <= 0) {
+      state.autoMonitorCountdown = state.autoMonitorIntervalSec;
+      updateAutoMonitorUI();
+      runLiveRiskPipeline({ forceRefresh: true, silent: true });
+    } else {
+      updateAutoMonitorUI();
+    }
+  }, 1000);
 }
 
 // -------------------------------------------------------------
@@ -539,23 +659,63 @@ async function fetchDirectBrowserTelemetry(lat, lon) {
   return { weather, topography };
 }
 
-async function runLiveRiskPipeline() {
+function updateEmergencyBanner(prediction, alertInfo) {
+  const banner = document.getElementById('emergencyHighBanner');
+  if (!banner || !prediction) return;
+  if (prediction.risk_level === 'HIGH RISK') {
+    if (alertInfo && alertInfo.body) {
+      showToast("CRITICAL WARNING", alertInfo.body, "critical");
+    }
+    banner.style.display = 'flex';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+function updateDataSourceTag(weather) {
+  const tag = document.getElementById('dispDataSourceTag');
+  if (!tag || !weather) return;
+  const src = weather.data_source;
+  if (src === 'live_open_meteo') {
+    tag.textContent = '• Source: Open-Meteo Live';
+    tag.style.color = '#10b981';
+  } else if (src === 'browser_open_meteo') {
+    tag.textContent = '• Source: Direct Browser Live';
+    tag.style.color = '#38bdf8';
+  } else if (src === 'cached_api') {
+    tag.textContent = '• Source: Cached Telemetry';
+    tag.style.color = '#94a3b8';
+  } else if (src === 'unavailable') {
+    tag.textContent = '• Source: Weather API Busy';
+    tag.style.color = '#f59e0b';
+  } else {
+    tag.textContent = '';
+  }
+}
+
+async function runLiveRiskPipeline(options = {}) {
+  const { forceRefresh = false, silent = false } = options;
   if (!state.userLocation) {
     showToast("Select Location", "Please select or detect a location first.", "info");
     return;
   }
 
   const reqId = ++state.riskRequestSeq;
+  state.isRiskSyncing = true;
+  state.autoMonitorCountdown = state.autoMonitorIntervalSec;
+  updateAutoMonitorUI();
+
   const loader = document.getElementById('riskLoader');
   const descEl = document.getElementById('metricWeatherDesc');
-  if (loader) loader.style.display = 'block';
+  if (loader && !silent) loader.style.display = 'block';
   if (descEl && descEl.textContent === '--') descEl.textContent = 'Syncing...';
 
   const payload = {
     latitude: state.userLocation.lat,
     longitude: state.userLocation.lon,
     location_name: state.userLocation.name,
-    is_live: state.userLocation.isLive
+    is_live: state.userLocation.isLive,
+    force_refresh: forceRefresh
   };
 
   try {
@@ -575,20 +735,13 @@ async function runLiveRiskPipeline() {
     if (data && data.status === 'success' && data.weather && data.weather.data_source !== 'unavailable') {
       renderTelemetryMetrics(data.weather, data.topography);
       renderPredictionResults(data.prediction, data.alert);
+      updateDataSourceTag(data.weather);
       state.latestWeather = data.weather;
       state.latestWeatherKey = `${payload.latitude.toFixed(3)},${payload.longitude.toFixed(3)}`;
+      state.lastRiskSyncAt = Date.now();
       if (typeof Chart !== 'undefined') renderWeatherCharts(data.weather);
       if (state.currentTab === 'forecast') loadForecastTab();
-
-      const banner = document.getElementById('emergencyHighBanner');
-      if (banner) {
-        if (data.prediction.risk_level === 'HIGH RISK') {
-          showToast("CRITICAL WARNING", data.alert.body, "critical");
-          banner.style.display = 'flex';
-        } else {
-          banner.style.display = 'none';
-        }
-      }
+      updateEmergencyBanner(data.prediction, data.alert);
       return;
     }
 
@@ -602,6 +755,8 @@ async function runLiveRiskPipeline() {
 
     if (finalWeather.status === 'success' || (data && data.status === 'success')) {
       renderTelemetryMetrics(finalWeather, finalTopo);
+      updateDataSourceTag(finalWeather);
+      state.lastRiskSyncAt = Date.now();
       if (finalWeather.status === 'success' && typeof Chart !== 'undefined') {
         state.latestWeather = finalWeather;
         state.latestWeatherKey = `${payload.latitude.toFixed(3)},${payload.longitude.toFixed(3)}`;
@@ -628,8 +783,10 @@ async function runLiveRiskPipeline() {
               save_record: false
             })
           }, 8000).then(r => r.json());
+          if (reqId !== state.riskRequestSeq) return;
           if (predRes && predRes.status === 'success' && predRes.prediction) {
             renderPredictionResults(predRes.prediction, {});
+            updateEmergencyBanner(predRes.prediction, {});
             return;
           }
         } catch (e) {}
@@ -637,14 +794,20 @@ async function runLiveRiskPipeline() {
 
       if (data && data.prediction) {
         renderPredictionResults(data.prediction, data.alert || {});
+        updateEmergencyBanner(data.prediction, data.alert || {});
       }
       return;
     }
 
-    showToast("Telemetry Notice", "Live weather service is busy — click Refresh Telemetry to retry.", "warning");
+    if (!silent) {
+      showToast("Telemetry Notice", "Live weather service is busy — click Refresh Telemetry to retry.", "warning");
+    }
   } finally {
-    if (reqId === state.riskRequestSeq && loader) {
-      loader.style.display = 'none';
+    if (reqId === state.riskRequestSeq) {
+      state.isRiskSyncing = false;
+      state.autoMonitorCountdown = state.autoMonitorIntervalSec;
+      updateAutoMonitorUI();
+      if (loader) loader.style.display = 'none';
     }
   }
 }
@@ -815,9 +978,12 @@ function updateUserMapMarker(lat, lon, name, isLive) {
 }
 
 function selectHotspot(lat, lon, name) {
+  state.hasManualLocationSelection = true;
+  stopLiveMonitoringGPSWatch();
   setTargetLocation(lat, lon, name, false);
+  showLocationStatus(`📍 Monitoring Hotspot: <strong>${name}</strong> (${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E)`, "info");
   switchTab('live');
-  runLiveRiskPipeline();
+  runLiveRiskPipeline({ forceRefresh: true });
 }
 
 function selectHotspotFromDropdown(val) {
@@ -1632,6 +1798,11 @@ function init3DVideoSuite() {
   update3DSimPhysics();
   if (current3DMode === 'interactive') {
     startInteractive3DSimulator();
+  } else if (current3DMode === 'hydro' || current3DMode === 'pore') {
+    const iframe = document.getElementById('stageIframePlayer');
+    if (iframe && !iframe.src) {
+      select3DVideoMode(current3DMode);
+    }
   }
 }
 

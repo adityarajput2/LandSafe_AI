@@ -135,12 +135,13 @@ def weather_endpoint():
     """Retrieve live weather and multi-day telemetry for coordinates."""
     lat_val = request.args.get("lat")
     lon_val = request.args.get("lon")
+    force_refresh = request.args.get("force_refresh", "false").lower() in ("1", "true", "yes")
     if not lat_val or not lon_val:
         return jsonify({"status": "error", "message": "Missing lat or lon query parameter"}), 400
     try:
         lat = float(lat_val)
         lon = float(lon_val)
-        weather_data = get_live_weather(lat, lon)
+        weather_data = get_live_weather(lat, lon, force_refresh=force_refresh)
         return jsonify(weather_data)
     except ValueError:
         return jsonify({"status": "error", "message": "Invalid numeric coordinates"}), 400
@@ -244,6 +245,7 @@ def live_risk_endpoint():
     lat_val = data.get("latitude")
     lon_val = data.get("longitude")
     is_live = bool(data.get("is_live", False))
+    force_refresh = bool(data.get("force_refresh", False))
     
     if lat_val is None or lon_val is None:
         return jsonify({"status": "error", "message": "Missing latitude or longitude in request body"}), 400
@@ -256,7 +258,7 @@ def live_risk_endpoint():
         loc_name = data.get("location_name")
         with ThreadPoolExecutor(max_workers=3) as pool:
             loc_future = None if loc_name else pool.submit(get_location_name, lat, lon)
-            weather_future = pool.submit(get_live_weather, lat, lon)
+            weather_future = pool.submit(get_live_weather, lat, lon, force_refresh)
             elev_future = pool.submit(get_elevation_and_slope, lat, lon)
 
             if loc_future is not None:
