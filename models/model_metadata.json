@@ -1,7 +1,7 @@
 {
     "model_name": "LandSafe AI Random Forest Classifier",
     "algorithm": "RandomForestClassifier",
-    "trained_at": "2026-10-10T19:55:44.182470",
+    "trained_at": "2026-12-13T01:11:10.284124",
     "n_samples": 4000,
     "test_size": 0.2,
     "features": [

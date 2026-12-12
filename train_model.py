@@ -147,7 +147,7 @@ def train_and_evaluate():
             min_samples_leaf=2,
             class_weight="balanced",
             random_state=42,
-            n_jobs=-1
+            n_jobs=1
         ))
     ])
     
@@ -179,7 +179,7 @@ def train_and_evaluate():
     }
     
     # Save Model Artifacts
-    output_dir = os.path.join(os.path.dirname(__file__), "models")
+    output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
     os.makedirs(output_dir, exist_ok=True)
     model_path = os.path.join(output_dir, "landslide_risk_model.pkl")
     metadata_path = os.path.join(output_dir, "model_metadata.json")
@@ -232,6 +232,12 @@ def train_and_evaluate():
     sample_csv_path = os.path.join(output_dir, "landslide_dataset_sample.csv")
     df.head(200).to_csv(sample_csv_path, index=False)
     print(f"[+] Saved sample dataset records to: {sample_csv_path}")
+
+    return pipeline, metadata
+
+def train_model_pipeline():
+    """Train and persist the ML pipeline and return (pipeline, metadata)."""
+    return train_and_evaluate()
 
 if __name__ == "__main__":
     train_and_evaluate()
