@@ -16,8 +16,36 @@ const state = {
   map: null,
   mapMarkers: [],
   userMarker: null,
-  audioMuted: false
+  audioMuted: false,
+  latestWeather: null,
+  latestWeatherKey: null,
+  gpsRequestSeq: 0
 };
+
+// -------------------------------------------------------------
+// System Health Verification
+// -------------------------------------------------------------
+async function checkSystemHealth() {
+  const dot = document.getElementById('sysHealthDot');
+  try {
+    const resp = await fetch('/api/health');
+    const data = await resp.json();
+    if (dot) {
+      if (data && data.status === 'healthy') {
+        dot.style.background = '#10b981';
+        dot.style.boxShadow = '0 0 8px #10b981';
+      } else {
+        dot.style.background = '#f59e0b';
+        dot.style.boxShadow = '0 0 8px #f59e0b';
+      }
+    }
+  } catch (e) {
+    if (dot) {
+      dot.style.background = '#f59e0b';
+      dot.style.boxShadow = '0 0 8px #f59e0b';
+    }
+  }
+}
 
 // -------------------------------------------------------------
 // DOM Initialization
@@ -31,8 +59,9 @@ document.addEventListener('DOMContentLoaded', () => {
   initEmergencySOS();
   checkSystemHealth();
   
-  // Default load baseline demo station (Shillong) for preview
+  // Default load baseline demo station (Shillong) and fetch initial telemetry
   setTargetLocation(25.5788, 91.8933, "Shillong Peak Corridor, Meghalaya", false);
+  runLiveRiskPipeline();
 });
 
 // -------------------------------------------------------------
@@ -198,58 +227,104 @@ function showLocationStatus(msg, type = 'info') {
   box.innerHTML = msg;
 }
 
+function resetLocationButtons() {
+  const btn = document.getElementById('btnLiveGPS');
+  if (btn) btn.innerHTML = `<span>📍</span> Device GPS`;
+  const ipBtn = document.getElementById('btnDetectIP');
+  if (ipBtn) ipBtn.innerHTML = `<span>🌐</span> Detect via Network/IP`;
+  const navBtn = document.getElementById('navLiveLocationBtn');
+  if (navBtn && state.userLocation && state.userLocation.name) {
+    const shortName = state.userLocation.name.split(',')[0].slice(0, 16);
+    navBtn.innerHTML = `<span>📍</span> ${shortName}`;
+  } else if (navBtn) {
+    navBtn.innerHTML = `<span>📍</span> My Live Location`;
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function triggerLiveDeviceGPS() {
+  const reqId = ++state.gpsRequestSeq;
   const btn = document.getElementById('btnLiveGPS');
   if (btn) btn.innerHTML = `<span class="pulse-dot"></span> Querying GPS...`;
   showLocationStatus("📡 Requesting device location... Please click 'Allow' if your browser prompts for permission.", "info");
 
-  if (!navigator.geolocation) {
-    showLocationStatus("⚠️ Browser geolocation not supported. Auto-detecting via Network IP...", "warning");
+  // Browser Geolocation requires a secure context (HTTPS or localhost)
+  if (!navigator.geolocation || !window.isSecureContext) {
+    showLocationStatus("⚠️ Browser GPS unavailable on this connection. Auto-detecting via Network IP...", "warning");
     detectLocationViaIP();
     return;
   }
 
-  // Fast options suitable for desktop Wi-Fi and mobile networks
+  let settled = false;
+
+  // Hard JS watchdog: prevents hanging indefinitely if browser prompt/Windows Location stalls
+  const watchdogId = setTimeout(async () => {
+    if (settled || reqId !== state.gpsRequestSeq) return;
+    settled = true;
+    showLocationStatus("⚠️ Device GPS did not respond in time. Switching automatically to Network IP location...", "warning");
+    await detectLocationViaIP();
+  }, 7500);
+
   const options = {
     enableHighAccuracy: false,
-    timeout: 7000,
+    timeout: 6500,
     maximumAge: 60000
   };
 
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
+      if (settled || reqId !== state.gpsRequestSeq) return;
+      settled = true;
+      clearTimeout(watchdogId);
+
       const lat = pos.coords.latitude;
       const lon = pos.coords.longitude;
-      
+      const fallbackLabel = `Live GPS (${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E)`;
+
+      // Lock coordinates immediately so Weather/Forecast/Live UI never wait on reverse geocoding
+      setTargetLocation(lat, lon, fallbackLabel, true);
+      showLocationStatus(`✅ Live Device GPS Locked: <strong>${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E</strong> — Loading live weather & AI risk...`, "success");
+      resetLocationButtons();
+
+      // Resolve human-readable place name & run risk pipeline
       try {
-        const locRes = await fetch(`/api/location?lat=${lat}&lon=${lon}`).then(r => r.json());
-        const locName = locRes.location_name || `GPS: ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-        setTargetLocation(lat, lon, locName, true);
-        showLocationStatus(`✅ Live Device GPS Locked: <strong>${locName}</strong> (${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E)`, "success");
-        showToast("Live GPS Locked", `Location set to ${locName}`, "info");
+        const locRes = await fetchWithTimeout(`/api/location?lat=${lat}&lon=${lon}`, {}, 4000).then(r => r.json());
+        if (locRes && locRes.location_name) {
+          setTargetLocation(lat, lon, locRes.location_name, true);
+          showLocationStatus(`✅ Live Device GPS Locked: <strong>${locRes.location_name}</strong> (${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E)`, "success");
+          showToast("Live GPS Locked", `Location set to ${locRes.location_name}`, "info");
+        }
       } catch (e) {
-        setTargetLocation(lat, lon, `Coordinates: ${lat.toFixed(4)}, ${lon.toFixed(4)}`, true);
-        showLocationStatus(`✅ Live Device GPS Locked: ${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`, "success");
+        showToast("Live GPS Locked", `Coordinates locked: ${lat.toFixed(4)}, ${lon.toFixed(4)}`, "info");
       }
-      
-      if (btn) btn.innerHTML = `<span>📍</span> Device GPS`;
+
       await runLiveRiskPipeline();
     },
     async (err) => {
-      if (btn) btn.innerHTML = `<span>📍</span> Device GPS`;
+      if (settled || reqId !== state.gpsRequestSeq) return;
+      settled = true;
+      clearTimeout(watchdogId);
+
       let reason = "Location unavailable";
-      if (err.code === 1) { // PERMISSION_DENIED
+      if (err.code === 1) {
         reason = "Browser location permission was denied.";
-      } else if (err.code === 2) { // POSITION_UNAVAILABLE
+      } else if (err.code === 2) {
         reason = "Device GPS sensor unavailable on this computer.";
-      } else if (err.code === 3) { // TIMEOUT
+      } else if (err.code === 3) {
         reason = "Device GPS request timed out.";
       }
 
       showLocationStatus(`⚠️ ${reason} Switching automatically to Network IP location...`, "warning");
       showToast("GPS Notice", `${reason} Auto-detecting via Network IP.`, "warning");
-      
-      // Automatic seamless fallback to network IP location
       await detectLocationViaIP();
     },
     options
@@ -261,45 +336,48 @@ async function detectLocationViaIP() {
   if (btn) btn.innerHTML = `<span class="pulse-dot"></span> Detecting IP...`;
   showLocationStatus("🌐 Detecting location from network IP...", "info");
 
-  // Tier 1: Query backend /api/location/ip (handles private LAN and multi-provider)
   try {
-    const res = await fetch('/api/location/ip');
-    const data = await res.json();
-    if (btn) btn.innerHTML = `<span>🌐</span> Detect via Network/IP`;
+    // Tier 1: Query backend /api/location/ip
+    try {
+      const res = await fetchWithTimeout('/api/location/ip', {}, 6000);
+      const data = await res.json();
+      if (data && data.status === 'success' && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+        const locName = data.location_name || `${data.city || 'Detected'}, ${data.region || 'India'}`;
+        setTargetLocation(data.latitude, data.longitude, locName, true);
+        showLocationStatus(`✅ Live Location Locked: <strong>${locName}</strong> (${data.latitude.toFixed(4)}° N, ${data.longitude.toFixed(4)}° E)`, "success");
+        showToast("Live Location Locked", `${locName}`, "info");
+        resetLocationButtons();
+        await runLiveRiskPipeline();
+        return;
+      }
+    } catch (err) {}
 
-    if (data.status === 'success') {
-      const locName = data.location_name || `${data.city}, ${data.region}`;
-      setTargetLocation(data.latitude, data.longitude, locName, true);
-      showLocationStatus(`✅ Live Location Locked: <strong>${locName}</strong> (${data.latitude.toFixed(4)}° N, ${data.longitude.toFixed(4)}° E)`, "success");
-      showToast("Live Location Locked", `${locName}`, "info");
-      await runLiveRiskPipeline();
-      return;
-    }
-  } catch (err) {}
+    // Tier 2: Direct browser client-side query to ipwho.is
+    try {
+      const directRes = await fetchWithTimeout('https://ipwho.is/', {}, 5000);
+      const directData = await directRes.json();
+      if (directData && directData.success && typeof directData.latitude === 'number') {
+        const locName = `${directData.city}, ${directData.region}, ${directData.country}`;
+        setTargetLocation(directData.latitude, directData.longitude, locName, true);
+        showLocationStatus(`✅ Live Location Locked: <strong>${locName}</strong> (${directData.latitude.toFixed(4)}° N, ${directData.longitude.toFixed(4)}° E)`, "success");
+        showToast("Live Location Locked", `${locName}`, "info");
+        resetLocationButtons();
+        await runLiveRiskPipeline();
+        return;
+      }
+    } catch (e) {}
 
-  // Tier 2: Direct browser client-side query to ipwho.is
-  try {
-    const directRes = await fetch('https://ipwho.is/');
-    const directData = await directRes.json();
-    if (directData && directData.success) {
-      if (btn) btn.innerHTML = `<span>🌐</span> Detect via Network/IP`;
-      const locName = `${directData.city}, ${directData.region}, ${directData.country}`;
-      setTargetLocation(directData.latitude, directData.longitude, locName, true);
-      showLocationStatus(`✅ Live Location Locked: <strong>${locName}</strong> (${directData.latitude.toFixed(4)}° N, ${directData.longitude.toFixed(4)}° E)`, "success");
-      showToast("Live Location Locked", `${locName}`, "info");
-      await runLiveRiskPipeline();
-      return;
-    }
-  } catch (e) {}
-
-  // Tier 3: Guaranteed fallback to Shillong Base Station (Zero Error Guarantee)
-  if (btn) btn.innerHTML = `<span>🌐</span> Detect via Network/IP`;
-  const fallbackLat = 25.5788;
-  const fallbackLon = 91.8933;
-  const fallbackName = "Shillong Peak Corridor, Meghalaya (Base Station)";
-  setTargetLocation(fallbackLat, fallbackLon, fallbackName, true);
-  showLocationStatus(`✅ Regional Station Locked: <strong>${fallbackName}</strong> (${fallbackLat}° N, ${fallbackLon}° E)`, "success");
-  await runLiveRiskPipeline();
+    // Tier 3: Guaranteed fallback to Shillong Base Station
+    const fallbackLat = 25.5788;
+    const fallbackLon = 91.8933;
+    const fallbackName = "Shillong Peak Corridor, Meghalaya (Base Station)";
+    setTargetLocation(fallbackLat, fallbackLon, fallbackName, true);
+    showLocationStatus(`✅ Regional Station Locked: <strong>${fallbackName}</strong> (${fallbackLat}° N, ${fallbackLon}° E)`, "success");
+    resetLocationButtons();
+    await runLiveRiskPipeline();
+  } finally {
+    resetLocationButtons();
+  }
 }
 
 async function searchAndSelectLocation() {
@@ -419,13 +497,28 @@ async function runLiveRiskPipeline() {
     if (data.status === 'success') {
       renderTelemetryMetrics(data.weather, data.topography);
       renderPredictionResults(data.prediction, data.alert);
+
+      // Cache latest weather & pre-render Weather charts so Weather tab is never empty
+      if (data.weather) {
+        state.latestWeather = data.weather;
+        state.latestWeatherKey = `${state.userLocation.lat.toFixed(3)},${state.userLocation.lon.toFixed(3)}`;
+        if (typeof Chart !== 'undefined') {
+          renderWeatherCharts(data.weather);
+        }
+      }
+      if (state.currentTab === 'forecast') {
+        loadForecastTab();
+      }
       
       // If High Risk, show proactive banner & toast
-      if (data.prediction.risk_level === 'HIGH RISK') {
-        showToast("CRITICAL WARNING", data.alert.body, "critical");
-        document.getElementById('emergencyHighBanner').style.display = 'flex';
-      } else {
-        document.getElementById('emergencyHighBanner').style.display = 'none';
+      const banner = document.getElementById('emergencyHighBanner');
+      if (banner) {
+        if (data.prediction.risk_level === 'HIGH RISK') {
+          showToast("CRITICAL WARNING", data.alert.body, "critical");
+          banner.style.display = 'flex';
+        } else {
+          banner.style.display = 'none';
+        }
       }
     } else {
       showToast("Prediction Error", data.message || "Failed to analyze risk.", "warning");
@@ -437,17 +530,22 @@ async function runLiveRiskPipeline() {
 }
 
 function renderTelemetryMetrics(weather, topography) {
-  // Update environmental metric cards
-  document.getElementById('metricTemp').textContent = weather.temperature_c !== null ? `${weather.temperature_c}°C` : 'N/A';
-  document.getElementById('metricHumidity').textContent = weather.humidity_pct !== null ? `${weather.humidity_pct}%` : 'N/A';
-  document.getElementById('metricRain24h').textContent = `${weather.rainfall_24h_mm} mm`;
-  document.getElementById('metricRain72h').textContent = `${weather.rainfall_72h_accum_mm} mm`;
-  document.getElementById('metricSoilMoist').textContent = weather.soil_moisture_pct !== null ? `${weather.soil_moisture_pct}%` : 'N/A';
-  document.getElementById('metricElev').textContent = `${topography.elevation_m} m`;
-  document.getElementById('metricSlope').textContent = `${topography.slope_degrees}°`;
-  document.getElementById('metricWeatherDesc').textContent = weather.weather_description || 'Clear';
-  document.getElementById('metricWindSpeed').textContent = `${weather.wind_speed_kmh} km/h`;
-  document.getElementById('metricLastUpdated').textContent = new Date().toLocaleTimeString();
+  const w = weather || {};
+  const t = topography || {};
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setTxt('metricTemp', (w.temperature_c !== null && w.temperature_c !== undefined) ? `${w.temperature_c}°C` : 'N/A');
+  setTxt('metricHumidity', (w.humidity_pct !== null && w.humidity_pct !== undefined) ? `${w.humidity_pct}%` : 'N/A');
+  setTxt('metricRain24h', `${w.rainfall_24h_mm ?? 0} mm`);
+  setTxt('metricRain72h', `${w.rainfall_72h_accum_mm ?? 0} mm`);
+  setTxt('metricSoilMoist', (w.soil_moisture_pct !== null && w.soil_moisture_pct !== undefined) ? `${w.soil_moisture_pct}%` : 'N/A');
+  setTxt('metricElev', `${t.elevation_m ?? '--'} m`);
+  setTxt('metricSlope', `${t.slope_degrees ?? '--'}°`);
+  setTxt('metricWeatherDesc', w.weather_description || 'Clear');
+  setTxt('metricWindSpeed', `${w.wind_speed_kmh ?? 0} km/h`);
+  setTxt('metricLastUpdated', new Date().toLocaleTimeString());
 }
 
 function renderPredictionResults(prediction, alert) {
@@ -615,16 +713,28 @@ function selectHotspotFromDropdown(val) {
 // Module 1: Weather Tab Visualizations (Chart.js)
 // -------------------------------------------------------------
 async function refreshWeatherTab() {
-  if (!state.userLocation) return;
+  if (!state.userLocation) {
+    setTargetLocation(25.5788, 91.8933, "Shillong Peak Corridor, Meghalaya", false);
+  }
   const { lat, lon } = state.userLocation;
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+
+  // Render cached weather immediately if coordinates match
+  if (state.latestWeather && state.latestWeatherKey === key && typeof Chart !== 'undefined') {
+    renderWeatherCharts(state.latestWeather);
+  }
 
   try {
     const resp = await fetch(`/api/weather?lat=${lat}&lon=${lon}`);
     const data = await resp.json();
-    if (data.status === 'success') {
+    if (data && data.status === 'success') {
+      state.latestWeather = data;
+      state.latestWeatherKey = key;
       renderWeatherCharts(data);
+    } else if (data && data.status === 'api_error') {
+      showToast("Weather Notice", "Live weather API is temporarily slow; showing available telemetry.", "warning");
     }
-  } catch(e) {}
+  } catch (e) {}
 }
 
 function renderWeatherCharts(weatherData) {
@@ -849,7 +959,8 @@ async function triggerBenchmarkSatelliteDiff() {
       document.getElementById('satMethod').textContent = data.methodology;
       document.getElementById('splitBefore').src = data.before_url;
       document.getElementById('splitAfterImg').src = data.after_url;
-      document.getElementById('satelliteDiffImg').src = data.diff_url;
+      const satDiffEl = document.getElementById('satelliteDiffImg');
+      if (satDiffEl) satDiffEl.src = data.diff_url;
       showToast("Satellite Change Calculated", `Detected ${data.changed_area_percentage}% surface alteration.`, "info");
     }
   } catch(e) {}
@@ -859,7 +970,9 @@ async function triggerBenchmarkSatelliteDiff() {
 // Module 6: Future Risk Forecasting (7-Day ML Horizon)
 // -------------------------------------------------------------
 async function loadForecastTab() {
-  if (!state.userLocation) return;
+  if (!state.userLocation) {
+    setTargetLocation(25.5788, 91.8933, "Shillong Peak Corridor, Meghalaya", false);
+  }
   const { lat, lon } = state.userLocation;
   
   const loader = document.getElementById('forecastLoader');
@@ -1313,7 +1426,7 @@ function renderAllIndiaHotspots(stations) {
         ${st.description}
       </p>
 
-      <button class="btn btn-primary btn-sm" style="width: 100%; margin-top: auto;" onclick="selectHotspot(${st.latitude}, ${st.longitude}, '${st.name}, ${st.state}')">
+      <button class="btn btn-primary btn-sm" style="width: 100%; margin-top: auto;" onclick="selectHotspot(${st.latitude}, ${st.longitude}, '${(`${st.name}, ${st.state}`).replace(/'/g, "\\'")}')">
         ⚡ Check Live Risk & Weather
       </button>
     `;

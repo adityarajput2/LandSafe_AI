@@ -61,9 +61,20 @@ def get_live_weather(latitude: float, longitude: float) -> dict:
     }
 
     try:
-        resp = requests.get(url, params=params, timeout=8)
-        resp.raise_for_status()
-        data = resp.json()
+        data = None
+        last_err = None
+        for attempt in range(2):
+            try:
+                resp = requests.get(url, params=params, timeout=12)
+                resp.raise_for_status()
+                data = resp.json()
+                break
+            except Exception as err:
+                last_err = err
+                if attempt == 0:
+                    time.sleep(0.4)
+        if data is None:
+            raise last_err
         
         current = data.get("current", {})
         hourly = data.get("hourly", {})
@@ -152,6 +163,6 @@ def get_live_weather(latitude: float, longitude: float) -> dict:
             "surface_pressure_hpa": None,
             "weather_code": 0,
             "weather_description": "Data temporarily unavailable",
-            "hourly_timeline": {"time": [], "precipitation": [], "temperature": [], "humidity": []},
-            "daily_forecast": {"time": [], "precipitation_sum": [], "temp_max": [], "temp_min": []}
+            "hourly_timeline": {"time": [], "precipitation": [], "temperature": [], "humidity": [], "soil_moisture": []},
+            "daily_forecast": {"time": [], "precipitation_sum": [], "precipitation_probability_max": [], "temp_max": [], "temp_min": [], "weather_code": []}
         }

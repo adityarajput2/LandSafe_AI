@@ -49,7 +49,6 @@ def assess_terrain_image(image_path: str) -> dict:
 
 
         # 1. Sharpness via Laplacian Variance
-        laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
         if laplacian_var >= 100.0:
             sharpness_label = "Sharp / High Detail"
             sharpness_grade = "Pass"
