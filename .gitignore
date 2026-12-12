@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+
+# Environment & Secrets
+.env
+
+# Runtime SQLite Database & User Uploads
+database/*.db
+database/*.sqlite*
+static/uploads/*
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

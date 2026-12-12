@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administrator Login — LandSafe AI Command Gateway</title>
+  
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔒</text></svg>">
+  
+  <!-- Inter & JetBrains Mono Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  
+  <!-- Application CSS -->
+  <link rel="stylesheet" href="/static/css/style.css">
+  
+  <style>
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at 50% 15%, rgba(14, 25, 52, 0.95), #060b18 90%);
+      font-family: 'Inter', -apple-system, sans-serif;
+      color: #f1f5f9;
+      margin: 0;
+    }
+    .login-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1.25rem 2rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(6, 11, 24, 0.7);
+      backdrop-filter: blur(12px);
+    }
+    .login-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 440px;
+      background: linear-gradient(145deg, rgba(14, 25, 52, 0.95), rgba(15, 23, 42, 0.98));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px;
+      padding: 2.25rem 2rem;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.6), 0 0 30px rgba(56, 189, 248, 0.12);
+      position: relative;
+    }
+    .login-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #38bdf8;
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      margin-bottom: 1rem;
+    }
+    .form-group {
+      margin-bottom: 1.25rem;
+    }
+    .form-label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: #94a3b8;
+      margin-bottom: 0.4rem;
+    }
+    .input-field {
+      width: 100%;
+      box-sizing: border-box;
+      background: rgba(14, 25, 52, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.9rem;
+      transition: all 0.2s;
+    }
+    .input-field:focus {
+      outline: none;
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+    }
+    .password-wrapper {
+      position: relative;
+    }
+    .password-toggle-btn {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: #94a3b8;
+      font-size: 0.8rem;
+      cursor: pointer;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .password-toggle-btn:hover {
+      color: #38bdf8;
+    }
+    .login-error-alert {
+      display: none;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin-bottom: 1.25rem;
+    }
+    .login-btn {
+      width: 100%;
+      padding: 0.85rem;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border: none;
+      border-radius: 8px;
+      color: #ffffff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+    .login-btn:hover {
+      background: linear-gradient(135deg, #0369a1, #1d4ed8);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+    }
+    .login-footer-info {
+      margin-top: 1.5rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.75rem;
+      color: #64748b;
+      line-height: 1.5;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header class="login-nav">
+    <div style="display: flex; align-items: center; gap: 0.75rem;">
+      <span style="font-size: 1.6rem;">🏔️</span>
+      <div>
+        <div style="font-weight: 800; font-size: 1.1rem; letter-spacing: -0.02em; color: #f8fafc;">LandSafe AI</div>
+        <div style="font-size: 0.7rem; color: #94a3b8; font-weight: 500;">Disaster Mitigation & Early Warning Sentinel</div>
+      </div>
+    </div>
+    <div>
+      <a href="/" style="color: #94a3b8; text-decoration: none; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.85rem; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; transition: all 0.2s;" onmouseover="this.style.color='#38bdf8'; this.style.borderColor='rgba(56,189,248,0.4)';" onmouseout="this.style.color='#94a3b8'; this.style.borderColor='rgba(255,255,255,0.1)';">
+        <span>←</span> Public Monitoring Portal
+      </a>
+    </div>
+  </header>
+
+  <!-- Login Form Container -->
+  <main class="login-container">
+    <div class="login-card">
+      <div style="text-align: center; margin-bottom: 1.5rem;">
+        <div class="login-badge">
+          <span>🔒</span> RESTRICTED ACCESS
+        </div>
+        <h1 style="font-size: 1.45rem; font-weight: 700; color: #f8fafc; margin: 0 0 0.4rem 0;">Admin Command Center</h1>
+        <p style="font-size: 0.82rem; color: #94a3b8; margin: 0;">Sign in with your verified administrative credentials to manage telemetry, alerts, and system thresholds.</p>
+      </div>
+
+      <!-- Error Alert Box -->
+      <div id="loginErrorAlert" class="login-error-alert">
+        <span id="loginErrorMessage">Invalid administrator credentials.</span>
+      </div>
+
+      <form id="adminLoginForm">
+        <div class="form-group">
+          <label class="form-label" for="usernameInput">Admin Email / Login ID</label>
+          <input type="text" id="usernameInput" name="username" class="input-field" placeholder="adityacreative64@gmail.com" value="adityacreative64@gmail.com" required autocomplete="username">
+        </div>
+
+        <div class="form-group">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+            <label class="form-label" for="passwordInput" style="margin: 0;">Password</label>
+          </div>
+          <div class="password-wrapper">
+            <input type="password" id="passwordInput" name="password" class="input-field" placeholder="Enter password" value="aditya@9199" required autocomplete="current-password">
+            <button type="button" class="password-toggle-btn" id="togglePasswordBtn" title="Toggle password visibility">
+              <span id="toggleEyeIcon">👁️</span> <span id="toggleEyeText">Show</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="login-btn" id="submitLoginBtn">
+          <span>🔑</span> Sign In as Administrator
+        </button>
+      </form>
+
+      <div class="login-footer-info">
+        <div>🛡️ <strong>Zero-Trust Authorization Enforced</strong></div>
+        <div>All administrative access events and telemetry modifications are cryptographically validated and logged to SQLite persistent storage.</div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // Password visibility toggle
+    const toggleBtn = document.getElementById('togglePasswordBtn');
+    const pwdInput = document.getElementById('passwordInput');
+    const eyeIcon = document.getElementById('toggleEyeIcon');
+    const eyeText = document.getElementById('toggleEyeText');
+
+    toggleBtn.addEventListener('click', () => {
+      if (pwdInput.type === 'password') {
+        pwdInput.type = 'text';
+        eyeText.textContent = 'Hide';
+        eyeIcon.textContent = '🙈';
+      } else {
+        pwdInput.type = 'password';
+        eyeText.textContent = 'Show';
+        eyeIcon.textContent = '👁️';
+      }
+    });
+
+    // Form submission
+    const form = document.getElementById('adminLoginForm');
+    const errorAlert = document.getElementById('loginErrorAlert');
+    const errorMsg = document.getElementById('loginErrorMessage');
+    const submitBtn = document.getElementById('submitLoginBtn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorAlert.style.display = 'none';
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<span>⏳</span> Verifying credentials...';
+
+      const username = document.getElementById('usernameInput').value.trim();
+      const password = pwdInput.value;
+
+      try {
+        const resp = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await resp.json();
+
+        if (resp.ok && data.status === 'success') {
+          submitBtn.innerHTML = '<span>✅</span> Access Granted. Redirecting...';
+          submitBtn.style.background = 'linear-gradient(135deg, #059669, #10b981)';
+          setTimeout(() => {
+            window.location.href = data.redirect_url || '/admin/dashboard';
+          }, 400);
+        } else {
+          errorMsg.textContent = data.message || 'Invalid administrator username or password.';
+          errorAlert.style.display = 'block';
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<span>🔑</span> Sign In as Administrator';
+        }
+      } catch (err) {
+        errorMsg.textContent = 'Connection error: Unable to reach authentication server.';
+        errorAlert.style.display = 'block';
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<span>🔑</span> Sign In as Administrator';
+      }
+    });
+  </script>
+</body>
+</html>

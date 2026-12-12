@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Command Center — LandSafe AI</title>
+  
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
+  
+  <!-- Inter & JetBrains Mono Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  
+  <!-- Main Application CSS -->
+  <link rel="stylesheet" href="/static/css/style.css">
+  
+  <style>
+    body {
+      background: #060b18;
+      font-family: 'Inter', -apple-system, sans-serif;
+      color: #f1f5f9;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .admin-navbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.9rem 1.75rem;
+      background: rgba(14, 25, 52, 0.95);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(12px);
+    }
+    .admin-brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .admin-badge {
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+    }
+    .admin-content {
+      flex: 1;
+      padding: 1.75rem;
+      max-width: 1440px;
+      margin: 0 auto;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .admin-user-tag {
+      font-family: 'JetBrains Mono', monospace;
+      color: #38bdf8;
+      font-size: 0.85rem;
+      background: rgba(56, 189, 248, 0.1);
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .btn-logout {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #f87171;
+      padding: 0.45rem 0.9rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: all 0.2s;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .btn-logout:hover {
+      background: #ef4444;
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Admin Navbar -->
+  <header class="admin-navbar">
+    <div class="admin-brand">
+      <span style="font-size: 1.5rem;">🏔️</span>
+      <div>
+        <div style="font-weight: 800; font-size: 1.1rem; color: #f8fafc; display: flex; align-items: center; gap: 0.5rem;">
+          <span>LandSafe AI</span>
+          <span class="admin-badge">ADMIN COMMAND CENTER</span>
+        </div>
+        <div style="font-size: 0.72rem; color: #94a3b8;">Central Control & Real-time Telemetry Registry</div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+      <div class="admin-user-tag">
+        <span>👤</span>
+        <span id="adminUsernameDisplay">{{ user.username if user else 'adityacreative64@gmail.com' }}</span>
+        <span style="font-size: 0.68rem; background: #0284c7; color: #fff; padding: 0.1rem 0.35rem; border-radius: 3px;">{{ (user.role if user else 'SUPERADMIN')|upper }}</span>
+      </div>
+
+      <a href="/" class="btn btn-secondary btn-sm" style="font-size: 0.8rem; text-decoration: none;">
+        <span>🌐</span> Public Portal
+      </a>
+      <a href="/download" class="btn btn-primary btn-sm" download style="font-size: 0.8rem; text-decoration: none;">
+        <span>📦</span> Download ZIP
+      </a>
+      <a href="/admin/logout" class="btn-logout" id="btnLogoutLink">
+        <span>🚪</span> Sign Out
+      </a>
+    </div>
+  </header>
+
+  <!-- Main Administrative Content -->
+  <main class="admin-content">
+    
+    <!-- Header Summary & Quick Action Bar -->
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; background: var(--bg-card); padding: 1rem 1.35rem; border-radius: var(--radius-md); border: 1px solid var(--border-color);">
+      <div>
+        <h2 style="font-size: 1.3rem; margin: 0 0 0.25rem 0; color: #38bdf8;">System Telemetry & Geotechnical Infrastructure</h2>
+        <p style="font-size: 0.82rem; color: #94a3b8; margin: 0;">Live database metrics, Horn 3×3 DEM diagnostics, All-India stations registry, and supervised AI model performance.</p>
+      </div>
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <button class="btn btn-secondary btn-sm" onclick="loadAdminDashboardData()">
+          <span>🔄</span> Refresh Data
+        </button>
+        <a href="/api/history/export" class="btn btn-secondary btn-sm" download title="Export historical predictions as CSV">
+          <span>📥</span> Export CSV
+        </a>
+        <a href="/api/admin/export-json" class="btn btn-secondary btn-sm" target="_blank" title="Export database state as JSON">
+          <span>📥</span> Export JSON
+        </a>
+      </div>
+    </div>
+
+    <!-- 1. Executive Telemetry Metrics Summary Cards -->
+    <div class="metrics-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 1.75rem;">
+      <div class="metric-card">
+        <span class="metric-label">Total Predictions</span>
+        <span class="metric-val" id="statTotalPreds">--</span>
+        <span class="metric-sub">SQLite persistent logs</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">High Risk Incidents</span>
+        <span class="metric-val" id="statHighRisk" style="color: #ef4444;">--</span>
+        <span class="metric-sub">Critical hazard triggers</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Medium Risk Alerts</span>
+        <span class="metric-val" id="statMedRisk" style="color: #f59e0b;">--</span>
+        <span class="metric-sub">Heightened saturation</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Low Risk Baselines</span>
+        <span class="metric-val" id="statLowRisk" style="color: #10b981;">--</span>
+        <span class="metric-sub">Stable slope conditions</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">All-India Stations</span>
+        <span class="metric-val" id="statStationsCount" style="color: #38bdf8;">19</span>
+        <span class="metric-sub">NER, Ghats & Himalayas</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Dispatched Alerts</span>
+        <span class="metric-val" id="statAlerts">--</span>
+        <span class="metric-sub">Early warning dispatches</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Model Accuracy</span>
+        <span class="metric-val" style="color: #34d399;">89.88%</span>
+        <span class="metric-sub">Random Forest (F1: 0.898)</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Database File Size</span>
+        <span class="metric-val" id="statDbSize" style="color: #a78bfa;">-- KB</span>
+        <span class="metric-sub">SQLite persistent storage</span>
+      </div>
+    </div>
+
+    <!-- 2. System Health & External API Diagnostics -->
+    <div class="card" style="margin-bottom: 1.75rem;">
+      <h3 style="font-size: 1.15rem; color: #38bdf8; margin-bottom: 1rem;">System Health & External API Diagnostics</h3>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem;">
+        <div style="background: rgba(14,25,52,0.65); padding: 0.85rem 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 0.85rem; font-weight: 600;">Open-Meteo Weather API</span>
+            <span style="font-size: 0.75rem; color: #10b981; font-weight: 700;">● ONLINE</span>
+          </div>
+          <p style="font-size: 0.78rem; color: #94a3b8; margin-top: 0.25rem;">Live precipitation, soil moisture, wind & temperature telemetry.</p>
+        </div>
+        <div style="background: rgba(14,25,52,0.65); padding: 0.85rem 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 0.85rem; font-weight: 600;">Open-Meteo Elevation API</span>
+            <span style="font-size: 0.75rem; color: #10b981; font-weight: 700;">● ONLINE</span>
+          </div>
+          <p style="font-size: 0.78rem; color: #94a3b8; margin-top: 0.25rem;">3×3 DEM elevation grid & Horn slope gradient calculation active.</p>
+        </div>
+        <div style="background: rgba(14,25,52,0.65); padding: 0.85rem 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 0.85rem; font-weight: 600;">OSM Nominatim Geocoding</span>
+            <span style="font-size: 0.75rem; color: #10b981; font-weight: 700;">● ONLINE</span>
+          </div>
+          <p style="font-size: 0.78rem; color: #94a3b8; margin-top: 0.25rem;">Forward & reverse geocoding with 1 req/sec rate throttling.</p>
+        </div>
+        <div style="background: rgba(14,25,52,0.65); padding: 0.85rem 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 0.85rem; font-weight: 600;">SQLite Database Layer</span>
+            <span style="font-size: 0.75rem; color: #10b981; font-weight: 700;">● CONNECTED</span>
+          </div>
+          <p style="font-size: 0.78rem; color: #94a3b8; margin-top: 0.25rem;">Tables: predictions, alerts, terrain_reviews, stations, settings.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Machine Learning Model Diagnostics & Confusion Matrix -->
+    <div class="grid-2col" style="margin-bottom: 1.75rem;">
+      <div class="card">
+        <h3 style="font-size: 1.15rem; color: #38bdf8; margin-bottom: 0.75rem;">Random Forest Model Telemetry</h3>
+        <div style="font-size: 0.85rem; color: #cbd5e1; margin-bottom: 1rem; line-height: 1.6;">
+          <div>Algorithm: <strong>RandomForestClassifier (120 Estimators, max_depth 14)</strong></div>
+          <div>Training Pipeline: <code>StandardScaler + RandomForestClassifier(balanced)</code></div>
+          <div>Evaluation Split: <strong>80% Train / 20% Test Stratified</strong></div>
+          <div style="display: flex; gap: 1rem; margin-top: 0.5rem; flex-wrap: wrap;">
+            <span>Accuracy: <strong style="color: #34d399;">89.88%</strong></span>
+            <span>Precision: <strong style="color: #38bdf8;">0.8995</strong></span>
+            <span>Recall: <strong style="color: #38bdf8;">0.8988</strong></span>
+            <span>F1-Score: <strong style="color: #38bdf8;">0.8984</strong></span>
+          </div>
+        </div>
+
+        <!-- Feature Importances Progress Bars -->
+        <h4 style="font-size: 0.9rem; color: #94a3b8; margin-bottom: 0.5rem;">Feature Importances Weighting:</h4>
+        <div class="prob-bar-container" style="gap: 0.45rem;">
+          <div class="prob-row">
+            <span class="prob-label" style="width: 135px; font-size: 0.8rem;">Topographic Slope</span>
+            <div class="prob-track"><div class="prob-fill fill-high" style="width: 47.8%;"></div></div>
+            <span class="prob-percent">47.8%</span>
+          </div>
+          <div class="prob-row">
+            <span class="prob-label" style="width: 135px; font-size: 0.8rem;">72h Antecedent Rain</span>
+            <div class="prob-track"><div class="prob-fill fill-med" style="width: 13.0%;"></div></div>
+            <span class="prob-percent">13.0%</span>
+          </div>
+          <div class="prob-row">
+            <span class="prob-label" style="width: 135px; font-size: 0.8rem;">Soil Moisture %</span>
+            <div class="prob-track"><div class="prob-fill fill-med" style="width: 11.8%;"></div></div>
+            <span class="prob-percent">11.8%</span>
+          </div>
+          <div class="prob-row">
+            <span class="prob-label" style="width: 135px; font-size: 0.8rem;">24h Current Rainfall</span>
+            <div class="prob-track"><div class="prob-fill fill-med" style="width: 11.2%;"></div></div>
+            <span class="prob-percent">11.2%</span>
+          </div>
+          <div class="prob-row">
+            <span class="prob-label" style="width: 135px; font-size: 0.8rem;">Digital Elevation</span>
+            <div class="prob-track"><div class="prob-fill fill-low" style="width: 4.3%;"></div></div>
+            <span class="prob-percent">4.3%</span>
+          </div>
+          <div class="prob-row">
+            <span class="prob-label" style="width: 135px; font-size: 0.8rem;">Lithology Risk Index</span>
+            <div class="prob-track"><div class="prob-fill fill-low" style="width: 4.0%;"></div></div>
+            <span class="prob-percent">4.0%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size: 1.15rem; color: #38bdf8; margin-bottom: 0.75rem;">Risk Class Distribution</h3>
+        <canvas id="chartRiskDistribution" height="200"></canvas>
+
+        <!-- Test Confusion Matrix -->
+        <div style="margin-top: 1rem; background: rgba(14,25,52,0.65); padding: 0.75rem; border-radius: 8px;">
+          <h5 style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 0.4rem;">Test Confusion Matrix (800 Test Samples):</h5>
+          <div style="font-family: monospace; font-size: 0.75rem; color: #cbd5e1; line-height: 1.5;">
+            <div>[LOW RISK]    : 53 True Positives | 19 Misc-Med | 0 Misc-High</div>
+            <div>[MEDIUM RISK] : 211 True Positives | 7 Misc-Low | 28 Misc-High</div>
+            <div>[HIGH RISK]   : 455 True Positives | 0 Misc-Low | 27 Misc-Med</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. All-India Monitoring Stations Registry Table -->
+    <div class="card" style="margin-bottom: 1.75rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 style="font-size: 1.15rem; color: #38bdf8;">All-India Landslide Monitoring Stations (19 Hubs)</h3>
+        <span style="font-size: 0.8rem; color: #94a3b8;">NER India, Western Ghats, Himalayas & Urban Baseline</span>
+      </div>
+      <div class="admin-table-container">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Station Name</th>
+              <th>State / Region</th>
+              <th>Coordinates</th>
+              <th>Elevation</th>
+              <th>Base Slope</th>
+              <th>Lithology</th>
+              <th>Hazard Status</th>
+            </tr>
+          </thead>
+          <tbody id="adminStationsTableBody">
+            <!-- Injected via JavaScript -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 5. Alerts Center & System Configuration Console -->
+    <div class="grid-2col" style="margin-bottom: 1.75rem;">
+      <!-- Alerts Log & Drill Trigger -->
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem;">
+          <h3 style="font-size: 1.15rem; color: #38bdf8;">System Warnings & Alerts Log</h3>
+          <button class="btn btn-danger btn-sm" onclick="triggerAdminTestAlert()">🚨 Trigger Drill Warning</button>
+        </div>
+        <div style="max-height: 280px; overflow-y: auto;" id="adminAlertsList">
+          <!-- Injected via JavaScript -->
+        </div>
+      </div>
+
+      <!-- Configurable Safety Thresholds Form -->
+      <div class="card">
+        <h3 style="font-size: 1.15rem; color: #38bdf8; margin-bottom: 0.85rem;">System Safety Thresholds Configuration</h3>
+        <form id="adminThresholdsForm" onsubmit="saveAdminThresholds(event)">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 1rem;">
+            <div>
+              <label style="font-size: 0.78rem; color: #94a3b8; display: block; margin-bottom: 0.25rem;">Critical Slope (°):</label>
+              <input type="number" id="cfgSlope" value="30" min="15" max="60" class="btn btn-secondary" style="width: 100%; text-align: left; padding: 0.45rem;">
+            </div>
+            <div>
+              <label style="font-size: 0.78rem; color: #94a3b8; display: block; margin-bottom: 0.25rem;">24h Rain Threshold (mm):</label>
+              <input type="number" id="cfgRain24h" value="50" min="20" max="250" class="btn btn-secondary" style="width: 100%; text-align: left; padding: 0.45rem;">
+            </div>
+            <div>
+              <label style="font-size: 0.78rem; color: #94a3b8; display: block; margin-bottom: 0.25rem;">72h Rain Accumulation (mm):</label>
+              <input type="number" id="cfgRain72h" value="120" min="50" max="500" class="btn btn-secondary" style="width: 100%; text-align: left; padding: 0.45rem;">
+            </div>
+            <div>
+              <label style="font-size: 0.78rem; color: #94a3b8; display: block; margin-bottom: 0.25rem;">Mountain Speed Limit (km/h):</label>
+              <input type="number" id="cfgSpeed" value="60" min="30" max="100" class="btn btn-secondary" style="width: 100%; text-align: left; padding: 0.45rem;">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm" style="width: 100%;">💾 Save System Configuration</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- 6. Searchable Prediction History Table -->
+    <div class="card" style="margin-bottom: 1.75rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
+        <h3 style="font-size: 1.15rem; color: #38bdf8;">Historical Prediction Records</h3>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <input type="text" id="adminPredSearchInput" placeholder="Filter location/factor..." 
+            class="btn btn-secondary btn-sm" style="width: 180px; text-align: left; padding: 0.35rem 0.6rem;"
+            oninput="filterAdminHistoryTable(this.value)">
+          <select id="adminPredRiskFilter" class="btn btn-secondary btn-sm" style="padding: 0.35rem 0.6rem;" onchange="filterAdminHistoryRisk(this.value)">
+            <option value="">All Risk Levels</option>
+            <option value="HIGH RISK">High Risk</option>
+            <option value="MEDIUM RISK">Medium Risk</option>
+            <option value="LOW RISK">Low Risk</option>
+          </select>
+        </div>
+      </div>
+      
+      <div class="admin-table-container">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Timestamp</th>
+              <th>Location</th>
+              <th>Risk Level</th>
+              <th>Hazard Score</th>
+              <th>Slope (Horn 3×3)</th>
+              <th>24h Rain</th>
+              <th>Primary Factor</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody">
+            <!-- Injected via JavaScript -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 7. Academic Governance & Project Metadata Archive (Private/Admin Only) -->
+    <div class="card" style="background: rgba(14,25,52,0.8); border: 1px dashed rgba(56,189,248,0.35);">
+      <h3 style="font-size: 1.05rem; color: #38bdf8; margin-bottom: 0.5rem;">🔒 Academic Governance & Engineering Metadata</h3>
+      <p style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 0.75rem;">
+        This technical registry and academic documentation is securely isolated within the authorized administrative layer.
+      </p>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; font-size: 0.8rem; color: #cbd5e1;">
+        <div><strong>Project Type:</strong> Major Project (B.Tech in Artificial Intelligence & Machine Learning)</div>
+        <div><strong>Domain:</strong> Geotechnical Disaster Mitigation & AI Geospatial Intelligence</div>
+        <div><strong>Primary Region:</strong> North-Eastern Region (NER) India & Himalayan Corridors</div>
+        <div><strong>Lead Administrator:</strong> adityacreative64@gmail.com (Superadmin Role)</div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Global Toast Notification Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Chart.js -->
+  <script src="/static/vendor/chartjs/chart.umd.min.js"></script>
+  <script>
+    if (typeof Chart === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"><\/script>');
+    }
+  </script>
+
+  <!-- Admin Controller Script -->
+  <script>
+    let adminHistoryRecordsCache = [];
+    let riskDistChart = null;
+
+    function showToast(title, message, urgency = 'info') {
+      const container = document.getElementById('toastContainer');
+      if (!container) return;
+      const toast = document.createElement('div');
+      toast.className = `toast-item toast-${urgency}`;
+      toast.innerHTML = `
+        <div style="font-weight: 600; margin-bottom: 0.2rem;">${title}</div>
+        <div style="font-size: 0.8rem; color: #cbd5e1;">${message}</div>
+      `;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 400);
+      }, 4000);
+    }
+
+    async function loadAdminDashboardData() {
+      try {
+        const resp = await fetch('/api/admin/dashboard');
+        if (resp.status === 401 || resp.status === 403) {
+          window.location.href = '/admin/login';
+          return;
+        }
+        const data = await resp.json();
+        if (data.status === 'success') {
+          const s = data.stats;
+          document.getElementById('statTotalPreds').textContent = s.total_predictions || 0;
+          document.getElementById('statHighRisk').textContent = s.high_risk_count || 0;
+          document.getElementById('statMedRisk').textContent = s.medium_risk_count || 0;
+          document.getElementById('statLowRisk').textContent = s.low_risk_count || 0;
+          document.getElementById('statAlerts').textContent = s.total_alerts || 0;
+          document.getElementById('statStationsCount').textContent = s.active_stations_count || 19;
+          if (document.getElementById('statDbSize')) {
+            document.getElementById('statDbSize').textContent = `${s.database_size_kb || 56.0} KB`;
+          }
+
+          // Stations Registry
+          const stBody = document.getElementById('adminStationsTableBody');
+          if (stBody && s.monitoring_stations) {
+            stBody.innerHTML = '';
+            s.monitoring_stations.forEach(stn => {
+              const tr = document.createElement('tr');
+              const isHigh = stn.is_high_risk_zone === 1;
+              const statusBadge = isHigh 
+                ? '<span class="risk-badge risk-high" style="font-size:0.7rem; padding:0.15rem 0.5rem;">CRITICAL</span>' 
+                : '<span class="risk-badge risk-low" style="font-size:0.7rem; padding:0.15rem 0.5rem;">MONITORED</span>';
+              tr.innerHTML = `
+                <td><code>${stn.station_code}</code></td>
+                <td><strong>${stn.name}</strong></td>
+                <td>${stn.state}</td>
+                <td style="font-family:monospace; font-size:0.8rem; color:#38bdf8;">${stn.latitude.toFixed(3)}, ${stn.longitude.toFixed(3)}</td>
+                <td>${stn.elevation_m}m</td>
+                <td>${stn.base_slope_deg}°</td>
+                <td>Index ${stn.lithology_index}/5</td>
+                <td>${statusBadge}</td>
+              `;
+              stBody.appendChild(tr);
+            });
+          }
+
+          // Alerts List
+          const alertsList = document.getElementById('adminAlertsList');
+          if (alertsList && s.recent_alerts) {
+            alertsList.innerHTML = '';
+            if (s.recent_alerts.length === 0) {
+              alertsList.innerHTML = '<div style="font-size:0.85rem; color:#94a3b8; padding:0.5rem;">No active alerts recorded.</div>';
+            } else {
+              s.recent_alerts.forEach(al => {
+                const row = document.createElement('div');
+                row.style.cssText = "display: flex; justify-content: space-between; align-items: center; padding: 0.6rem; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 0.82rem;";
+                const isHigh = al.risk_level === 'HIGH RISK';
+                const badgeClass = isHigh ? 'risk-high' : 'risk-medium';
+                const ackBtn = al.acknowledged ? '<span style="color:#10b981;">✓ ACK</span>' : `<button class="btn btn-secondary btn-sm" style="padding:0.15rem 0.4rem; font-size:0.7rem;" onclick="adminAckAlert(${al.id})">Acknowledge</button>`;
+                
+                row.innerHTML = `
+                  <div style="flex: 1; padding-right: 0.5rem;">
+                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                      <span class="risk-badge ${badgeClass}" style="font-size:0.65rem; padding:0.1rem 0.4rem;">${al.risk_level}</span>
+                      <strong>${al.location_name}</strong>
+                      <span style="font-size:0.7rem; color:#64748b;">${al.timestamp ? al.timestamp.slice(11, 19) : ''}</span>
+                    </div>
+                    <div style="font-size:0.75rem; color:#94a3b8; margin-top:0.2rem;">${al.message}</div>
+                  </div>
+                  <div>${ackBtn}</div>
+                `;
+                alertsList.appendChild(row);
+              });
+            }
+          }
+
+          // Thresholds Form
+          if (s.system_settings) {
+            if (document.getElementById('cfgSlope')) document.getElementById('cfgSlope').value = s.system_settings.slope_critical_threshold_deg || 30;
+            if (document.getElementById('cfgRain24h')) document.getElementById('cfgRain24h').value = s.system_settings.rain_24h_critical_threshold_mm || 50;
+            if (document.getElementById('cfgRain72h')) document.getElementById('cfgRain72h').value = s.system_settings.rain_72h_critical_threshold_mm || 120;
+            if (document.getElementById('cfgSpeed')) document.getElementById('cfgSpeed').value = s.system_settings.speed_limit_threshold_kmh || 60;
+          }
+
+          // Risk Distribution Chart
+          const ctxDist = document.getElementById('chartRiskDistribution');
+          if (ctxDist && typeof Chart !== 'undefined') {
+            if (riskDistChart) riskDistChart.destroy();
+            riskDistChart = new Chart(ctxDist, {
+              type: 'doughnut',
+              data: {
+                labels: ['Low Risk', 'Medium Risk', 'High Risk'],
+                datasets: [{
+                  data: [s.low_risk_count || 1, s.medium_risk_count || 1, s.high_risk_count || 1],
+                  backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+                  borderWidth: 0
+                }]
+              },
+              options: {
+                responsive: true,
+                plugins: { legend: { labels: { color: '#94a3b8' } } }
+              }
+            });
+          }
+        }
+      } catch(e) {
+        showToast("Telemetry Sync Error", "Could not synchronize admin telemetry.", "warning");
+      }
+    }
+
+    async function loadHistoryTable() {
+      try {
+        const resp = await fetch('/api/history?limit=100');
+        if (resp.status === 401 || resp.status === 403) {
+          window.location.href = '/admin/login';
+          return;
+        }
+        const data = await resp.json();
+        if (data.status === 'success') {
+          adminHistoryRecordsCache = data.predictions || [];
+          renderHistoryTable(adminHistoryRecordsCache);
+        }
+      } catch(e) {}
+    }
+
+    function renderHistoryTable(records) {
+      const tbody = document.getElementById('historyTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      if (records.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: #94a3b8;">No matching prediction records found.</td></tr>';
+        return;
+      }
+
+      records.forEach(p => {
+        const tr = document.createElement('tr');
+        let badgeClass = 'risk-low';
+        if (p.risk_level === 'HIGH RISK') badgeClass = 'risk-high';
+        if (p.risk_level === 'MEDIUM RISK') badgeClass = 'risk-medium';
+
+        tr.innerHTML = `
+          <td>#${p.id}</td>
+          <td style="font-size:0.78rem;">${p.timestamp ? p.timestamp.replace('T', ' ').slice(0, 19) : ''}</td>
+          <td><strong>${p.location_name}</strong></td>
+          <td><span class="risk-badge ${badgeClass}" style="font-size:0.7rem; padding:0.15rem 0.5rem;">${p.risk_level}</span></td>
+          <td>${p.risk_score}</td>
+          <td>${p.slope_degrees}°</td>
+          <td>${p.rainfall_24h_mm || p.rainfall_mm} mm</td>
+          <td style="font-size:0.8rem; color:#94a3b8;">${p.primary_factor || 'Normal'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function filterAdminHistoryTable(val) {
+      const query = val.toLowerCase().trim();
+      const filtered = adminHistoryRecordsCache.filter(p => {
+        return (p.location_name && p.location_name.toLowerCase().includes(query)) ||
+               (p.primary_factor && p.primary_factor.toLowerCase().includes(query));
+      });
+      renderHistoryTable(filtered);
+    }
+
+    function filterAdminHistoryRisk(risk) {
+      if (!risk) {
+        renderHistoryTable(adminHistoryRecordsCache);
+      } else {
+        const filtered = adminHistoryRecordsCache.filter(p => p.risk_level === risk);
+        renderHistoryTable(filtered);
+      }
+    }
+
+    async function adminAckAlert(alertId) {
+      try {
+        const resp = await fetch(`/api/alerts/ack/${alertId}`, { method: 'POST' });
+        const d = await resp.json();
+        showToast("Alert Acknowledged", `Alert #${alertId} marked as reviewed.`, "info");
+        loadAdminDashboardData();
+      } catch(e) {}
+    }
+
+    async function triggerAdminTestAlert() {
+      try {
+        const resp = await fetch('/api/admin/alert-test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            location_name: "All-India Emergency Drill Sector",
+            risk_level: "HIGH RISK",
+            message: "CRITICAL: Simulated high landslide risk drill activated from Admin Console."
+          })
+        });
+        const d = await resp.json();
+        if (d.status === 'success') {
+          showToast("DRILL ALERT DISPATCHED", d.message, "critical");
+          loadAdminDashboardData();
+        }
+      } catch(e) {}
+    }
+
+    async function saveAdminThresholds(e) {
+      e.preventDefault();
+      const payload = {
+        slope_critical_threshold_deg: document.getElementById('cfgSlope').value,
+        rain_24h_critical_threshold_mm: document.getElementById('cfgRain24h').value,
+        rain_72h_critical_threshold_mm: document.getElementById('cfgRain72h').value,
+        speed_limit_threshold_kmh: document.getElementById('cfgSpeed').value
+      };
+
+      try {
+        const resp = await fetch('/api/settings/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (data.status === 'success') {
+          showToast("Settings Saved", "System safety thresholds updated in database.", "info");
+        }
+      } catch(e) {}
+    }
+
+    // Initialize on load
+    document.addEventListener('DOMContentLoaded', () => {
+      loadAdminDashboardData();
+      loadHistoryTable();
+    });
+  </script>
+</body>
+</html>
